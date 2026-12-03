@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>策略规则设计与小样本演算 · 智能推荐规则引擎</title>
+<style>
+  :root{
+    --bg:#f4f6fb; --card:#ffffff; --ink:#1f2937; --ink2:#6b7280;
+    --brand:#3b5bdb; --brand2:#22b8cf; --ok:#2f9e44; --warn:#e8590c; --line:#e5e9f2;
+    --tagbg:#e7f0ff; --recbg:#fff3e0; --shadow:0 2px 10px rgba(31,41,55,.08);
+    --radius:12px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:"Microsoft YaHei","PingFang SC","Segoe UI",sans-serif;background:var(--bg);color:var(--ink);line-height:1.6}
+  header.topbar{position:sticky;top:0;z-index:50;background:#fff;border-bottom:1px solid var(--line);box-shadow:var(--shadow)}
+  .topbar-inner{max-width:1180px;margin:0 auto;padding:14px 20px;display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+  .logo{font-size:20px;font-weight:800;color:var(--brand)}
+  .logo small{font-weight:400;color:var(--ink2);font-size:13px;margin-left:8px}
+  nav{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
+  nav a{text-decoration:none;color:var(--ink2);padding:7px 14px;border-radius:20px;font-size:14px;transition:.2s}
+  nav a:hover{background:var(--tagbg);color:var(--brand)}
+  nav a.active{background:var(--brand);color:#fff}
+  main{max-width:1180px;margin:0 auto;padding:24px 20px 60px}
+  .view{display:none}
+  .view.active{display:block;animation:fade .25s ease}
+  @keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  h2.sec{font-size:22px;margin:6px 0 4px;color:var(--ink)}
+  .sub{color:var(--ink2);font-size:14px;margin-bottom:18px}
+  .card{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:20px;margin-bottom:18px}
+  .card h3{font-size:16px;margin-bottom:12px;color:var(--brand)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  @media(max-width:860px){.grid2{grid-template-columns:1fr}}
+  .btn{display:inline-block;border:none;cursor:pointer;border-radius:8px;padding:8px 16px;font-size:14px;background:var(--brand);color:#fff;transition:.15s}
+  .btn:hover{opacity:.88}
+  .btn.ghost{background:#fff;color:var(--brand);border:1px solid var(--brand)}
+  .btn.gray{background:#eef1f7;color:var(--ink)}
+  .btn.danger{background:#fff;color:#e03131;border:1px solid #ffc9c9}
+  .btn.small{padding:4px 10px;font-size:12px}
+  table{width:100%;border-collapse:collapse;font-size:13.5px}
+  th,td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:middle}
+  th{background:#f0f3fa;color:var(--ink);font-weight:600;white-space:nowrap}
+  select,input[type=text],input[type=number]{padding:6px 8px;border:1px solid #ccd3e0;border-radius:6px;font-size:13px;background:#fff;color:var(--ink);max-width:100%}
+  select:focus,input:focus{outline:2px solid var(--tagbg);border-color:var(--brand)}
+  .pill{display:inline-block;padding:2px 10px;border-radius:12px;font-size:12px;margin:2px 3px 2px 0}
+  .pill.tag{background:var(--tagbg);color:var(--brand)}
+  .pill.rec{background:var(--recbg);color:#d9480f}
+  .pill.off{background:#f1f3f5;color:#868e96}
+  .pill.pri{background:#e6fcf5;color:#0ca678}
+  .rule-card{border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:12px;background:#fff}
+  .rule-card.off{opacity:.55;background:#fafafa}
+  .rule-head{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:8px}
+  .rule-name{font-weight:700;font-size:15px}
+  .cond-box{background:#f8f9fc;border-radius:8px;padding:10px 12px;font-size:13px;margin:6px 0}
+  .cond-box.then{background:#fff8f0}
+  .arrow{color:var(--warn);font-weight:700}
+  .kv{font-size:13px;color:var(--ink2)}
+  .form-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px;font-size:13px}
+  .form-row label{color:var(--ink2)}
+  .trace-step{border-left:3px solid var(--brand);margin:0 0 14px 6px;padding:2px 0 2px 16px;position:relative}
+  .trace-step::before{content:"";position:absolute;left:-8px;top:6px;width:13px;height:13px;border-radius:50%;background:var(--brand);border:2px solid #fff;box-shadow:0 0 0 2px var(--brand)}
+  .trace-step .round{font-weight:700;color:var(--brand);font-size:14px;margin-bottom:6px}
+  .matched{background:#f8f9fc;border-radius:8px;padding:10px 12px;margin-bottom:8px;font-size:13px}
+  .newfacts{font-size:13px;color:var(--ok);margin-top:4px}
+  .fact-chips{background:#eef6ff;border-radius:10px;padding:12px 14px;font-size:13px}
+  .fact-chips b{color:var(--brand)}
+  .user-pick{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+  .user-chip{cursor:pointer;border:1px solid var(--line);background:#fff;border-radius:20px;padding:6px 14px;font-size:13px;transition:.15s}
+  .user-chip:hover{border-color:var(--brand)}
+  .user-chip.active{background:var(--brand);color:#fff;border-color:var(--brand)}
+  .bar-row{display:flex;align-items:center;gap:10px;margin-bottom:8px;font-size:13px}
+  .bar-label{width:170px;color:var(--ink2);text-align:right;flex-shrink:0}
+  .bar-track{flex:1;background:#eef1f7;border-radius:8px;height:18px;overflow:hidden}
+  .bar-fill{height:100%;background:linear-gradient(90deg,var(--brand),var(--brand2));border-radius:8px;transition:width .4s}
+  .bar-num{width:52px;color:var(--ink);flex-shrink:0}
+  .empty{color:var(--ink2);font-size:13px;padding:10px;background:#f8f9fc;border-radius:8px;text-align:center}
+  .stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-bottom:6px}
+  .stat{background:#f8f9fc;border-radius:10px;padding:14px;text-align:center}
+  .stat .num{font-size:26px;font-weight:800;color:var(--brand)}
+  .stat .lbl{font-size:12px;color:var(--ink2)}
+  .hero{background:linear-gradient(135deg,#3b5bdb 0%,#22b8cf 100%);border-radius:16px;color:#fff;padding:36px 32px;margin-bottom:22px}
+  .hero h1{font-size:26px;margin-bottom:10px}
+  .hero p{opacity:.92;font-size:15px;max-width:760px}
+  ol.flow{padding-left:22px;font-size:14px}
+  ol.flow li{margin-bottom:6px}
+  .muted{color:var(--ink2);font-size:13px}
+  .tagchip{display:inline-block;background:#e7f0ff;color:#3b5bdb;border-radius:6px;padding:1px 8px;font-size:12px;margin:0 3px 3px 0}
+  .recbox{background:#fff8f0;border:1px solid #ffe0b2;border-radius:10px;padding:12px 14px;margin-bottom:8px}
+  .recbox .rname{font-weight:700;color:#d9480f}
+  footer{text-align:center;color:var(--ink2);font-size:12px;padding:20px 0 30px}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="logo">规则推荐引擎<small>策略规则设计与小样本演算</small></div>
+    <nav id="nav">
+      <a href="#overview" data-v="overview">项目概述</a>
+      <a href="#rules" data-v="rules">规则设计器</a>
+      <a href="#inference" data-v="inference">小样本演算</a>
+      <a href="#batch" data-v="batch">批量演算与统计</a>
+      <a href="#about" data-v="about">原理说明</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <!-- ===== 视图：项目概述 ===== -->
+  <section class="view" id="view-overview">
+    <div class="hero">
+      <h1>策略规则设计与小样本演算</h1>
+      <p>本项目实现一个<b>基于产生式规则（IF-THEN）的智能推荐规则引擎</b>：在网页上可视化地设计推荐策略规则，并基于小规模用户样本进行正向链推理演算，逐步展示规则匹配、事实演化与推荐生成的完整过程。</p>
+    </div>
+    <div class="card">
+      <h3>项目简介</h3>
+      <p style="font-size:14px;margin-bottom:8px">推荐系统上线前，运营人员通常先用「策略规则」做冷启动：把业务经验写成「如果用户具备某些特征，就推荐某类商品」的规则。本网页把这一过程完整搬到浏览器中：</p>
+      <ol class="flow">
+        <li><b>规则设计</b>：通过表单增删改查推荐规则，设置优先级、启停状态与条件组合（且 / 或）；</li>
+        <li><b>小样本演算</b>：内置一批用户样本（可编辑），对任意用户执行<b>正向链推理</b>，逐轮展示「匹配了哪条规则 → 得到什么新事实 → 最终推荐什么」；</li>
+        <li><b>批量演算与统计</b>：一键对全部样本演算，统计每条规则的触发次数、推荐覆盖情况，辅助评估规则策略的合理性；</li>
+        <li><b>规则链</b>：规则结论既可以「推荐商品」，也可以「添加兴趣标签」，标签又能作为后续规则的条件，形成多级推理链（如 高活跃 + 会员 → 高价值用户 → 推荐高端新品）。</li>
+      </ol>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <h3>核心功能入口</h3>
+        <p style="font-size:14px;margin-bottom:10px">点击顶部导航或下方按钮开始体验：</p>
+        <a class="btn" href="#rules">进入规则设计器</a>
+        <a class="btn ghost" href="#inference" style="margin-left:8px">开始小样本演算</a>
+      </div>
+      <div class="card">
+        <h3>技术要点</h3>
+        <p class="muted">
+          · 产生式规则表示：IF 条件（AND/OR 组合） THEN 结论（推荐 / 标签）<br>
+          · 冲突消解：按规则优先级（数字越大越优先）顺序匹配<br>
+          · 正向链推理（数据驱动）：从用户事实出发，循环匹配直到不再产生新事实<br>
+          · 纯前端实现：原生 JavaScript，无需服务端，可离线运行
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 视图：规则设计器 ===== -->
+  <section class="view" id="view-rules">
+    <h2 class="sec">规则设计器</h2>
+    <p class="sub">设计推荐策略规则：设置条件（对用户属性或兴趣标签的判断）与结论（推荐商品或添加标签）。优先级数字越大，匹配顺序越靠前。</p>
+    <div class="card">
+      <h3>规则库（<span id="ruleCount">0</span> 条）</h3>
+      <div id="ruleList"></div>
+      <button class="btn ghost small" id="btnResetRules">恢复示例规则</button>
+      <button class="btn gray small" id="btnClearRules">清空规则</button>
+      <button class="btn gray small" id="btnExportRules">导出规则 JSON</button>
+    </div>
+    <div class="card">
+      <h3 id="ruleFormTitle">新增规则</h3>
+      <div class="form-row">
+        <label>规则名称</label><input type="text" id="fName" style="width:220px" placeholder="如：美妆用户推荐">
+        <label>优先级</label><input type="number" id="fPri" value="5" min="1" max="99" style="width:70px">
+        <label>条件组合</label>
+        <select id="fLogic"><option value="all">满足全部条件（AND）</option><option value="any">满足任一条件（OR）</option></select>
+      </div>
+      <div id="condRows"></div>
+      <div class="form-row">
+        <button class="btn small ghost" id="btnAddCond">＋ 添加条件</button>
+      </div>
+      <div class="form-row" style="margin-top:14px">
+        <label>规则结论</label>
+        <select id="fThenType"><option value="rec">推荐商品</option><option value="tag">添加兴趣标签</option></select>
+        <input type="text" id="fThenValue" style="width:200px" placeholder="商品名 / 标签名">
+        <label>推荐分值</label><input type="number" id="fScore" value="0.7" min="0" max="1" step="0.05" style="width:80px">
+      </div>
+      <div class="form-row" style="margin-top:10px">
+        <button class="btn" id="btnSaveRule">保存规则</button>
+        <button class="btn gray" id="btnCancelEdit" style="display:none">取消编辑</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 视图：小样本演算 ===== -->
+  <section class="view" id="view-inference">
+    <h2 class="sec">小样本演算</h2>
+    <p class="sub">选择或编辑一个用户样本，对当前规则库执行正向链推理，逐轮观察规则匹配与事实演化过程。</p>
+    <div class="card">
+      <h3>用户样本（小样本集，可编辑）</h3>
+      <div style="overflow-x:auto">
+        <table id="userTable"></table>
+      </div>
+      <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn ghost small" id="btnAddUser">＋ 添加用户</button>
+        <button class="btn gray small" id="btnResetUsers">恢复示例样本</button>
+      </div>
+    </div>
+    <div class="card">
+      <h3>选择演算对象</h3>
+      <div class="user-pick" id="userPick"></div>
+      <button class="btn" id="btnRun">▶ 开始演算</button>
+      <button class="btn gray" id="btnStep" style="margin-left:8px">单步执行</button>
+      <button class="btn gray" id="btnClearTrace" style="margin-left:8px">清空结果</button>
+    </div>
+    <div class="card" id="traceCard" style="display:none">
+      <h3>演算过程（推理轨迹）</h3>
+      <div class="fact-chips" id="initFacts"></div>
+      <div id="traceBox" style="margin-top:16px"></div>
+      <div id="finalBox" style="margin-top:16px"></div>
+    </div>
+  </section>
+
+  <!-- ===== 视图：批量演算与统计 ===== -->
+  <section class="view" id="view-batch">
+    <h2 class="sec">批量演算与统计</h2>
+    <p class="sub">对全部用户样本执行演算，统计规则触发情况与推荐分布，评估规则策略的覆盖效果。</p>
+    <div class="card">
+      <button class="btn" id="btnRunBatch">▶ 对全部样本演算</button>
+    </div>
+    <div class="card" id="batchCard" style="display:none">
+      <div class="stat-grid" id="statGrid"></div>
+      <h3 style="margin-top:18px">各用户推荐结果（按分值取 Top2）</h3>
+      <div style="overflow-x:auto"><table id="batchTable"></table></div>
+      <h3 style="margin-top:22px">规则触发次数统计</h3>
+      <div id="ruleStat"></div>
+      <h3 style="margin-top:22px">推荐商品分布</h3>
+      <div id="recStat"></div>
+    </div>
+  </section>
+
+  <!-- ===== 视图：原理说明 ===== -->
+  <section class="view" id="view-about">
+    <h2 class="sec">原理说明</h2>
+    <div class="card">
+      <h3>1. 产生式规则表示</h3>
+      <p style="font-size:14px;margin-bottom:10px">每条推荐策略表示为一个产生式：<b>IF 条件<sub>1</sub> AND/OR 条件<sub>2</sub> … THEN 结论</b>。条件是对用户属性（年级、消费水平、浏览品类等）或已有兴趣标签的判断；结论分为两类——「推荐某商品（附分值）」与「添加某兴趣标签」。</p>
+      <p style="font-size:14px">规则附带<b>优先级</b>与<b>启用状态</b>。当多条规则同时匹配时，按优先级从高到低依次触发（冲突消解策略），这对应真实规则引擎（如 Drools）中的 salience 机制。</p>
+    </div>
+    <div class="card">
+      <h3>2. 正向链推理（Forward Chaining）</h3>
+      <p style="font-size:14px;margin-bottom:10px">演算采用<b>数据驱动</b>的正向链推理，循环执行以下步骤直到没有新事实产生（最多 6 轮，防止规则环路）：</p>
+      <ol class="flow">
+        <li>取出当前事实集（用户属性 + 已生成的标签）；</li>
+        <li>按优先级遍历所有启用规则，检查条件是否满足；</li>
+        <li>匹配成功的规则触发，其结论写入事实集或推荐列表（每条规则在一个演算中最多触发一次）；</li>
+        <li>若本轮无任何新事实，推理结束。</li>
+      </ol>
+      <p style="font-size:14px;margin-top:10px">若推理结束后没有任何推荐产生，引擎启用<b>兜底策略</b>：推荐「人气爆款榜单」，模拟真实推荐系统对冷启动用户的默认曝光策略。</p>
+    </div>
+    <div class="card">
+      <h3>3. 规则链示例</h3>
+      <p style="font-size:14px;margin-bottom:10px">示例规则库中包含一条二级推理链，用「用户：小安」演示：</p>
+      <p style="font-size:14px">
+        第 1 轮：<span class="tagchip">R1 活跃度=高 且 会员=是 → 标签「高价值用户」</span><br>
+        第 2 轮：<span class="tagchip">R2 标签含「高价值用户」且 消费水平=高 → 推荐新款智能手表(0.9)</span><br>
+        第 2 轮同时触发：<span class="tagchip">R6 浏览含运动 → 运动水杯(0.7)</span> 等并行规则
+      </p>
+      <p class="muted" style="margin-top:8px">这说明标签型规则可以把业务判断分层：先识别用户价值，再针对高价值用户给出差异化推荐。</p>
+    </div>
+    <div class="card">
+      <h3>4. 小样本演算的意义</h3>
+      <p style="font-size:14px">真实推荐系统需要海量数据训练模型，而在课程与业务验证场景中，先用<b>小样本</b>（几个到几十个典型用户）对规则策略做「干跑」非常划算：能在上线前发现规则冲突、覆盖漏洞（某些用户一条规则都命中不了，只能走兜底）与不合理推荐。本项目的「批量演算与统计」页正是为这一验证环节设计。</p>
+    </div>
+  </section>
+</main>
+
+<footer>策略规则设计与小样本演算 · 《人工智能基础与应用》课程大作业 · 纯前端实现</footer>
+
+<script>
+/* ================= 数据定义 ================= */
+const FIELDS = {
+  grade:   {name:'年级', type:'enum', options:['大一','大二','大三','大四']},
+  gender:  {name:'性别', type:'enum', options:['男','女']},
+  spend:   {name:'消费水平', type:'enum', options:['高','中','低']},
+  activity:{name:'活跃度', type:'enum', options:['高','中','低']},
+  member:  {name:'会员', type:'enum', options:['是','否']},
+  browse:  {name:'最近浏览品类', type:'multi', options:['数码','美妆','运动','图书','零食','服饰']},
+  bought:  {name:'已购品类', type:'multi', options:['数码','美妆','运动','图书','零食','服饰']},
+  tag:     {name:'兴趣标签', type:'multi', options:[], derived:true}
+};
+const FIELD_KEYS = Object.keys(FIELDS).filter(k=>!FIELDS[k].derived);
+
+let users = [
+  {name:'小安', grade:'大二', gender:'男', spend:'高', activity:'高', member:'是', browse:['运动','数码'], bought:['数码']},
+  {name:'小雪', grade:'大一', gender:'女', spend:'中', activity:'高', member:'否', browse:['美妆','服饰'], bought:['美妆']},
+  {name:'阿哲', grade:'大三', gender:'男', spend:'低', activity:'低', member:'否', browse:['零食'], bought:['零食','图书']},
+  {name:'小婷', grade:'大四', gender:'女', spend:'高', activity:'中', member:'是', browse:['图书','美妆'], bought:['图书']},
+  {name:'大鹏', grade:'大二', gender:'男', spend:'中', activity:'中', member:'否', browse:['数码','运动'], bought:[]},
+  {name:'晓萌', grade:'大一', gender:'女', spend:'低', activity:'高', member:'否', browse:['零食','服饰'], bought:['零食']},
+  {name:'老周', grade:'大四', gender:'男', spend:'中', activity:'低', member:'否', browse:['图书'], bought:['图书','数码']}
+];
+
+let rules = [
+  {id:1, name:'高价值用户识别', pri:10, on:true, logic:'all',
+   cond:[{f:'activity',op:'eq',v:'高'},{f:'member',op:'eq',v:'是'}], then:{type:'tag', v:'高价值用户'}, score:0},
+  {id:2, name:'高价值用户推高端新品', pri:9, on:true, logic:'all',
+   cond:[{f:'tag',op:'in',v:'高价值用户'},{f:'spend',op:'eq',v:'高'}], then:{type:'rec', v:'新款智能手表'}, score:0.9},
+  {id:3, name:'美妆兴趣推荐', pri:8, on:true, logic:'all',
+   cond:[{f:'browse',op:'in',v:'美妆'},{f:'gender',op:'eq',v:'女'}], then:{type:'rec', v:'国货美妆套装'}, score:0.85},
+  {id:4, name:'数码兴趣推荐', pri:8, on:true, logic:'all',
+   cond:[{f:'browse',op:'in',v:'数码'}], then:{type:'rec', v:'蓝牙耳机'}, score:0.8},
+  {id:5, name:'大一图书用户推考级资料', pri:7, on:true, logic:'all',
+   cond:[{f:'bought',op:'in',v:'图书'},{f:'grade',op:'eq',v:'大一'}], then:{type:'rec', v:'英语四六级真题'}, score:0.75},
+  {id:6, name:'运动场景推荐', pri:7, on:true, logic:'all',
+   cond:[{f:'browse',op:'in',v:'运动'}], then:{type:'rec', v:'运动水杯'}, score:0.7},
+  {id:7, name:'低价零食组合', pri:6, on:true, logic:'all',
+   cond:[{f:'spend',op:'eq',v:'低'},{f:'browse',op:'in',v:'零食'}], then:{type:'rec', v:'零食满减组合'}, score:0.65},
+  {id:8, name:'服饰上新推荐', pri:5, on:true, logic:'all',
+   cond:[{f:'browse',op:'in',v:'服饰'}], then:{type:'rec', v:'秋季新款卫衣'}, score:0.6}
+];
+let nextRuleId = 9, nextUserIdx = 7;
+
+/* ================= 推理引擎 ================= */
+function condText(c){
+  const f = FIELDS[c.f]; const opName = {eq:'等于', neq:'不等于', in:'包含', nin:'不包含'}[c.op];
+  return f.name + ' ' + opName + ' “' + c.v + '”';
+}
+function ruleIfText(r){
+  return r.cond.map(condText).join(r.logic==='all' ? ' 且 ' : ' 或 ');
+}
+function evalCond(c, user, tags){
+  const f = FIELDS[c.f];
+  if(f.derived){
+    const has = tags.includes(c.v);
+    return c.op==='in' ? has : (c.op==='nin' ? !has : false);
+  }
+  const val = user[c.f];
+  if(f.type==='enum') return c.op==='eq' ? val===c.v : val!==c.v;
+  const has = (val||[]).includes(c.v);
+  return c.op==='in' ? has : (c.op==='nin' ? !has : false);
+}
+function ruleMatched(r, user, tags){
+  const res = r.cond.map(c=>evalCond(c,user,tags));
+  return r.logic==='all' ? res.every(Boolean) : res.some(Boolean);
+}
+/* 正向链推理：返回 {trace, recs, tags, rounds} */
+function infer(user, rulesArr, stopRound){
+  const enabled = rulesArr.filter(r=>r.on).sort((a,b)=>b.pri-a.pri);
+  const fired = new Set();
+  let tags = []; const recs = []; const trace = [];
+  for(let round=1; round<=6; round++){
+    if(stopRound && round>stopRound) break;
+    const matched = enabled.filter(r=>!fired.has(r.id) && ruleMatched(r,user,tags));
+    const newFacts = [];
+    const stepMatched = [];
+    matched.forEach(r=>{
+      fired.add(r.id);
+      if(r.then.type==='tag'){
+        if(!tags.includes(r.then.v)){ tags.push(r.then.v); newFacts.push('标签「'+r.then.v+'」'); }
+        stepMatched.push({rule:r, effect:'添加标签「'+r.then.v+'」'});
+      }else{
+        recs.push({item:r.then.v, score:r.score, rule:r.name});
+        stepMatched.push({rule:r, effect:'推荐「'+r.then.v+'」（分值 '+r.score.toFixed(2)+'）'});
+      }
+    });
+    if(matched.length===0){ if(!stopRound) trace.push({round, none:true}); break; }
+    trace.push({round, matched:stepMatched, newFacts});
+  }
+  if(recs.length===0 && !stopRound){
+    recs.push({item:'人气爆款榜单', score:0.3, rule:'兜底策略'});
+    trace.push({round:trace.length+1, matched:[{rule:{name:'兜底策略', pri:0}, effect:'无规则命中，启用兜底推荐「人气爆款榜单」（分值 0.30）'}], newFacts:[]});
+  }
+  return {trace, recs, tags};
+}
+
+/* ================= 路由 ================= */
+const views = ['overview','rules','inference','batch','about'];
+function route(){
+  const v = (location.hash||'#overview').slice(1);
+  const active = views.includes(v) ? v : 'overview';
+  views.forEach(x=>document.getElementById('view-'+x).classList.toggle('active', x===active));
+  document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('active', a.dataset.v===active));
+  window.scrollTo(0,0);
+}
+window.addEventListener('hashchange', route);
+
+/* ================= 规则设计器渲染 ================= */
+function renderRules(){
+  const box = document.getElementById('ruleList');
+  document.getElementById('ruleCount').textContent = rules.length;
+  if(rules.length===0){ box.innerHTML = '<div class="empty">规则库为空，请在下方新增规则，或点击「恢复示例规则」。</div>'; return; }
+  box.innerHTML = rules.map(r=>`
+    <div class="rule-card ${r.on?'':'off'}">
+      <div class="rule-head">
+        <span class="rule-name">${esc(r.name)}</span>
+        <span class="pill pri">优先级 ${r.pri}</span>
+        <span class="pill ${r.on?'tag':'off'}">${r.on?'启用':'停用'}</span>
+        <span style="margin-left:auto">
+          <button class="btn gray small" onclick="toggleRule(${r.id})">${r.on?'停用':'启用'}</button>
+          <button class="btn ghost small" onclick="editRule(${r.id})">编辑</button>
+          <button class="btn danger small" onclick="delRule(${r.id})">删除</button>
+        </span>
+      </div>
+      <div class="cond-box"><b>IF</b> ${esc(ruleIfText(r))}</div>
+      <div class="cond-box then"><b>THEN</b> <span class="arrow">→</span> ${r.then.type==='tag' ? '添加标签「'+esc(r.then.v)+'」' : '推荐「'+esc(r.then.v)+'」（分值 '+r.score.toFixed(2)+'）'}</div>
+    </div>`).join('');
+}
+function esc(s){ return String(s).replace(/[&<>"']/g, m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+window.toggleRule = id => { const r = rules.find(x=>x.id===id); r.on=!r.on; renderRules(); };
+window.delRule = id => { rules = rules.filter(x=>x.id!==id); renderRules(); };
+window.editRule = id => {
+  const r = rules.find(x=>x.id===id);
+  editingRuleId = id;
+  document.getElementById('ruleFormTitle').textContent = '编辑规则：'+r.name;
+  document.getElementById('fName').value = r.name;
+  document.getElementById('fPri').value = r.pri;
+  document.getElementById('fLogic').value = r.logic;
+  document.getElementById('fThenType').value = r.then.type;
+  document.getElementById('fThenValue').value = r.then.v;
+  document.getElementById('fScore').value = r.score;
+  condRows = r.cond.map(c=>({...c}));
+  renderCondRows();
+  document.getElementById('btnSaveRule').textContent = '保存修改';
+  document.getElementById('btnCancelEdit').style.display = '';
+  document.getElementById('ruleFormTitle').scrollIntoView({behavior:'smooth', block:'center'});
+};
+let editingRuleId = null;
+let condRows = [{f:'browse', op:'in', v:''}];
+
+function renderCondRows(){
+  const box = document.getElementById('condRows');
+  box.innerHTML = condRows.map((c,i)=>{
+    const f = FIELDS[c.f];
+    const ops = f.type==='enum' ? [['eq','等于'],['neq','不等于']] : [['in','包含'],['nin','不包含']];
+    const vals = f.derived ? tagOptions() : f.options;
+    return `<div class="form-row" data-i="${i}">
+      <span class="muted">条件${i+1}</span>
+      <select onchange="updCond(${i},'f',this.value)">
+        ${FIELD_KEYS.concat(['tag']).map(k=>`<option value="${k}" ${k===c.f?'selected':''}>${FIELDS[k].name}</option>`).join('')}
+      </select>
+      <select onchange="updCond(${i},'op',this.value)">
+        ${ops.map(([v,t])=>`<option value="${v}" ${v===c.op?'selected':''}>${t}</option>`).join('')}
+      </select>
+      <input type="text" list="valList${i}" value="${esc(c.v)}" placeholder="取值" oninput="updCond(${i},'v',this.value)" style="width:140px">
+      <datalist id="valList${i}">${vals.map(v=>`<option value="${esc(v)}">`).join('')}</datalist>
+      ${condRows.length>1?`<button class="btn danger small" onclick="delCond(${i})">删除</button>`:''}
+    </div>`;
+  }).join('');
+}
+function tagOptions(){
+  const s = new Set();
+  rules.forEach(r=>{ if(r.then.type==='tag') s.add(r.then.v); });
+  return [...s];
+}
+window.updCond = (i,k,v)=>{ condRows[i][k]=v; if(k==='f'){ condRows[i].v=''; condRows[i].op = FIELDS[v].type==='enum'?'eq':'in'; renderCondRows(); } };
+window.delCond = i => { condRows.splice(i,1); renderCondRows(); };
+
+document.getElementById('btnAddCond').onclick = ()=>{ condRows.push({f:'browse', op:'in', v:''}); renderCondRows(); };
+document.getElementById('btnSaveRule').onclick = ()=>{
+  const name = document.getElementById('fName').value.trim() || '未命名规则';
+  const valid = condRows.filter(c=>c.v.trim()!=='');
+  if(valid.length===0){ alert('请至少填写一个条件取值'); return; }
+  const thenType = document.getElementById('fThenType').value;
+  const thenV = document.getElementById('fThenValue').value.trim();
+  if(!thenV){ alert('请填写规则结论（商品名或标签名）'); return; }
+  const rule = {
+    id: editingRuleId!==null ? editingRuleId : nextRuleId++,
+    name, pri: +document.getElementById('fPri').value || 1,
+    on:true, logic: document.getElementById('fLogic').value,
+    cond: valid.map(c=>({f:c.f, op:c.op, v:c.v.trim()})),
+    then: {type:thenType, v:thenV},
+    score: +document.getElementById('fScore').value || 0
+  };
+  if(editingRuleId!==null){ rules = rules.map(r=>r.id===editingRuleId?rule:r); }
+  else rules.push(rule);
+  resetRuleForm(); renderRules();
+};
+document.getElementById('btnCancelEdit').onclick = ()=>{ resetRuleForm(); };
+function resetRuleForm(){
+  editingRuleId = null; condRows = [{f:'browse', op:'in', v:''}];
+  document.getElementById('ruleFormTitle').textContent = '新增规则';
+  document.getElementById('fName').value=''; document.getElementById('fPri').value=5;
+  document.getElementById('fLogic').value='all'; document.getElementById('fThenType').value='rec';
+  document.getElementById('fThenValue').value=''; document.getElementById('fScore').value=0.7;
+  document.getElementById('btnSaveRule').textContent='保存规则';
+  document.getElementById('btnCancelEdit').style.display='none';
+  renderCondRows();
+}
+document.getElementById('btnResetRules').onclick = ()=>{ location.reload(); };
+document.getElementById('btnClearRules').onclick = ()=>{ if(confirm('确定清空全部规则？')){ rules=[]; renderRules(); } };
+document.getElementById('btnExportRules').onclick = ()=>{
+  const blob = new Blob([JSON.stringify(rules,null,2)],{type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download='rules.json'; a.click();
+};
+
+/* ================= 用户样本表 ================= */
+function renderUsers(){
+  const t = document.getElementById('userTable');
+  let html = '<tr><th>用户</th>';
+  FIELD_KEYS.forEach(k=>{ html += `<th>${FIELDS[k].name}</th>`; });
+  html += '<th>操作</th></tr>';
+  users.forEach((u,i)=>{
+    html += `<tr><td><b>${esc(u.name)}</b></td>`;
+    FIELD_KEYS.forEach(k=>{
+      const f = FIELDS[k];
+      if(f.type==='enum'){
+        html += `<td><select onchange="updUser(${i},'${k}',this.value)">` +
+          f.options.map(o=>`<option ${o===u[k]?'selected':''}>${o}</option>`).join('') + '</select></td>';
+      }else{
+        html += `<td>` + f.options.map(o=>{
+          const on = (u[k]||[]).includes(o);
+          return `<span class="tagchip" style="cursor:pointer;${on?'':'opacity:.35'}" onclick="toggleUserVal(${i},'${k}','${o}')">${o}</span>`;
+        }).join('') + '</td>';
+      }
+    });
+    html += `<td><button class="btn danger small" onclick="delUser(${i})">删除</button></td></tr>`;
+  });
+  t.innerHTML = html;
+}
+window.updUser = (i,k,v)=>{ users[i][k]=v; };
+window.toggleUserVal = (i,k,o)=>{
+  const arr = users[i][k] = users[i][k]||[];
+  const p = arr.indexOf(o);
+  p>=0 ? arr.splice(p,1) : arr.push(o);
+  renderUsers();
+};
+window.delUser = i => { users.splice(i,1); renderUsers(); renderUserPick(); };
+document.getElementById('btnAddUser').onclick = ()=>{
+  users.push({name:'用户'+(++nextUserIdx), grade:'大一', gender:'女', spend:'中', activity:'中', member:'否', browse:[], bought:[]});
+  renderUsers(); renderUserPick();
+};
+document.getElementById('btnResetUsers').onclick = ()=>{ location.reload(); };
+
+/* ================= 单用户演算 ================= */
+let curUser = 0;
+function renderUserPick(){
+  const box = document.getElementById('userPick');
+  box.innerHTML = users.map((u,i)=>`<span class="user-chip ${i===curUser?'active':''}" onclick="pickUser(${i})">${esc(u.name)}</span>`).join('');
+}
+window.pickUser = i => { curUser=i; renderUserPick(); resetTrace(); };
+
+let stepper = null;
+function resetTrace(){
+  stepper = null;
+  document.getElementById('traceCard').style.display='none';
+  document.getElementById('traceBox').innerHTML='';
+  document.getElementById('finalBox').innerHTML='';
+}
+document.getElementById('btnRun').onclick = ()=>runInfer(false);
+document.getElementById('btnStep').onclick = ()=>runInfer(true);
+document.getElementById('btnClearTrace').onclick = resetTrace;
+
+function showFacts(u, tags){
+  let html = '<b>初始事实：</b> ';
+  FIELD_KEYS.forEach(k=>{
+    const f = FIELDS[k]; const v = u[k];
+    if(Array.isArray(v)){ if(v.length) html += `<span class="tagchip">${f.name}：${v.join('、')}</span> `; }
+    else html += `<span class="tagchip">${f.name}：${v}</span> `;
+  });
+  (tags||[]).forEach(t=>{ html += `<span class="tagchip" style="background:#e6fcf5;color:#0ca678">标签：${esc(t)}</span> `; });
+  return html;
+}
+function renderTraceHTML(tr, tags){
+  let html = '';
+  tr.forEach(step=>{
+    if(step.none){ html += `<div class="trace-step"><div class="round">第 ${step.round} 轮</div><div class="matched">没有可触发的新规则，推理结束。</div></div>`; return; }
+    html += `<div class="trace-step"><div class="round">第 ${step.round} 轮 · 触发 ${step.matched.length} 条规则</div>`;
+    step.matched.forEach(m=>{
+      html += `<div class="matched"><b>${esc(m.rule.name)}</b>（优先级 ${m.rule.pri}）<br>
+        IF ${esc(ruleIfText(m.rule))} <span class="arrow">→</span> ${esc(m.effect)}</div>`;
+    });
+    if(step.newFacts && step.newFacts.length) html += `<div class="newfacts">新增事实：${esc(step.newFacts.join('；'))}</div>`;
+    html += `</div>`;
+  });
+  return html;
+}
+function runInfer(stepMode){
+  const u = users[curUser];
+  if(!u){ alert('请先添加用户样本'); return; }
+  if(stepMode){
+    if(!stepper){ stepper = infer(u, rules, 0); stepper.done = 0; }
+    stepper.done++;
+    const partial = infer(u, rules, stepper.done);
+    document.getElementById('traceCard').style.display='';
+    document.getElementById('initFacts').innerHTML = showFacts(u, partial.tags);
+    document.getElementById('traceBox').innerHTML = renderTraceHTML(partial.trace);
+    if(stepper.done >= partial.trace.length || partial.trace.some(s=>s.none)){
+      renderFinal(partial);
+      stepper = null;
+    }else{
+      document.getElementById('finalBox').innerHTML = '<div class="empty">单步执行中……再次点击「单步执行」继续下一轮推理。</div>';
+    }
+  }else{
+    const res = infer(u, rules, 0);
+    document.getElementById('traceCard').style.display='';
+    document.getElementById('initFacts').innerHTML = showFacts(u, res.tags);
+    document.getElementById('traceBox').innerHTML = renderTraceHTML(res.trace);
+    renderFinal(res);
+  }
+  document.getElementById('traceCard').scrollIntoView({behavior:'smooth', block:'nearest'});
+}
+function renderFinal(res){
+  const sorted = [...res.recs].sort((a,b)=>b.score-a.score);
+  let html = '<h3 style="font-size:15px;color:var(--brand)">最终推荐结果（按分值排序）</h3>';
+  if(sorted.length===0) html += '<div class="empty">无推荐结果。</div>';
+  sorted.forEach(r=>{
+    html += `<div class="recbox"><span class="rname">${esc(r.item)}</span>　分值 ${r.score.toFixed(2)}　<span class="muted">来源规则：${esc(r.rule)}</span></div>`;
+  });
+  if(res.tags.length) html += `<p class="muted">演算结束后的兴趣标签：${res.tags.map(t=>`<span class="tagchip">${esc(t)}</span>`).join('')}</p>`;
+  document.getElementById('finalBox').innerHTML = html;
+}
+
+/* ================= 批量演算 ================= */
+document.getElementById('btnRunBatch').onclick = ()=>{
+  if(users.length===0){ alert('请先添加用户样本'); return; }
+  const results = users.map(u=>({u, ...infer(u, rules, 0)}));
+  const ruleHits = {}; rules.forEach(r=>ruleHits[r.name]=0);
+  const recCount = {}; let covered = 0;
+  results.forEach(res=>{
+    let hit = false;
+    res.trace.forEach(s=>{ (s.matched||[]).forEach(m=>{
+      if(m.rule.name!=='兜底策略'){ ruleHits[m.rule.name] = (ruleHits[m.rule.name]||0)+1; hit = true; }
+      else { recCount['人气爆款榜单'] = (recCount['人气爆款榜单']||0)+1; }
+    });});
+    res.recs.forEach(r=>{ recCount[r.item]=(recCount[r.item]||0)+1; });
+    if(hit) covered++;
+  });
+  document.getElementById('batchCard').style.display='';
+  document.getElementById('statGrid').innerHTML = `
+    <div class="stat"><div class="num">${users.length}</div><div class="lbl">样本用户数</div></div>
+    <div class="stat"><div class="num">${rules.filter(r=>r.on).length}</div><div class="lbl">启用规则数</div></div>
+    <div class="stat"><div class="num">${covered}</div><div class="lbl">规则覆盖用户数</div></div>
+    <div class="stat"><div class="num">${users.length?Math.round(covered/users.length*100):0}%</div><div class="lbl">规则覆盖率</div></div>`;
+  let th = '<tr><th>用户</th><th>画像摘要</th><th>触发标签</th><th>推荐结果 Top2</th></tr>';
+  document.getElementById('batchTable').innerHTML = th + results.map(({u,tags,recs})=>{
+    const sorted = [...recs].sort((a,b)=>b.score-a.score).slice(0,2);
+    return `<tr><td><b>${esc(u.name)}</b></td>
+      <td class="muted">${u.grade}·${u.gender}·消费${u.spend}·活跃${u.activity}${u.member==='是'?'·会员':''}</td>
+      <td>${tags.length?tags.map(t=>`<span class="tagchip">${esc(t)}</span>`).join(''):'<span class="muted">无</span>'}</td>
+      <td>${sorted.length?sorted.map(r=>`<span class="pill rec">${esc(r.item)} ${r.score.toFixed(2)}</span>`).join(''):'<span class="muted">无</span>'}</td></tr>`;
+  }).join('');
+  const maxHit = Math.max(1, ...Object.values(ruleHits));
+  document.getElementById('ruleStat').innerHTML = Object.entries(ruleHits).map(([n,c])=>`
+    <div class="bar-row"><span class="bar-label">${esc(n)}</span>
+      <div class="bar-track"><div class="bar-fill" style="width:${c/maxHit*100}%"></div></div>
+      <span class="bar-num">${c} 次</span></div>`).join('');
+  const maxRec = Math.max(1, ...Object.values(recCount));
+  document.getElementById('recStat').innerHTML = Object.entries(recCount).sort((a,b)=>b[1]-a[1]).map(([n,c])=>`
+    <div class="bar-row"><span class="bar-label">${esc(n)}</span>
+      <div class="bar-track"><div class="bar-fill" style="width:${c/maxRec*100}%"></div></div>
+      <span class="bar-num">${c} 次</span></div>`).join('')
+    + '<p class="muted" style="margin-top:6px">若「人气爆款榜单」出现，说明有用户未被任何策略规则覆盖，属于冷启动兜底曝光。</p>';
+};
+
+/* ================= 初始化 ================= */
+renderRules(); renderCondRows(); renderUsers(); renderUserPick(); route();
+</script>
+</body>
+</html>
